@@ -63,6 +63,27 @@ def ads_block(md):
     return m.group(1).rstrip("\n").split("\n")
 
 
+def shifter_block(md):
+    """First fenced code block after the optional '## SN74AHCT125N pin
+    diagrams' heading. The neck board gets an extra page from it."""
+    m = re.search(r"^## SN74AHCT125N pin diagrams?.*?^```\n(.*?)^```", md, re.S | re.M)
+    if not m:
+        return None
+    return m.group(1).rstrip("\n").split("\n")
+
+
+def extra_pages(md):
+    """(title, subtitle, diagram) for each optional diagram-only page."""
+    extras = [
+        ("ADS1115 pin diagrams",
+         "pot wiper to the A-pin; outer legs to 3.3V and GND", ads_block(md)),
+        ("SN74AHCT125N pin diagrams",
+         "DIP-14, top view, notch at the top; one chip per DM556TE driver",
+         shifter_block(md)),
+    ]
+    return [e for e in extras if e[2]]
+
+
 def pin_table(md):
     """Rows of the markdown table under '## Pin assignments'.
     3-column display tables collapse to 'D0 (GPIO1)' style pin labels."""
@@ -134,13 +155,12 @@ def draw_page(c, name, subtitle, diagram, rows):
     c.showPage()
 
 
-def draw_ads_page(c, name, diagram):
-    """Extra diagram-only page: the board's ADS1115 module pinouts."""
+def draw_extra_page(c, name, title, subtitle, diagram):
+    """Extra diagram-only page: ADS1115 modules, level shifter chips."""
     c.setFont("Helvetica-Bold", 16)
-    c.drawCentredString(W / 2, H - 55, f"{name} -- ADS1115 pin diagrams")
+    c.drawCentredString(W / 2, H - 55, f"{name} -- {title}")
     c.setFont("Helvetica", 9)
-    c.drawCentredString(W / 2, H - 72,
-                        "pot wiper to the A-pin; outer legs to 3.3V and GND")
+    c.drawCentredString(W / 2, H - 72, subtitle)
 
     # Auto-fit: shrink until the page holds the whole block.
     for dsize, dlead in ((9, 12.5), (8.5, 11.5), (8, 10.5), (7, 9.5)):
@@ -161,14 +181,14 @@ def draw_ads_page(c, name, diagram):
 pages = []
 for name, subtitle in BOARDS:
     md = read(f"{PROJECTS}/{name}/README.md")
-    pages.append((name, subtitle, diagram_block(md), pin_table(md), ads_block(md)))
+    pages.append((name, subtitle, diagram_block(md), pin_table(md), extra_pages(md)))
 
 c = canvas.Canvas(OUT, pagesize=letter)
 c.setTitle("Johnny 4 -- master pin diagram")
-for name, subtitle, diagram, rows, ads in pages:
+for name, subtitle, diagram, rows, extras in pages:
     draw_page(c, name, subtitle, diagram, rows)
-    if ads:
-        draw_ads_page(c, name, ads)
+    for extra in extras:
+        draw_extra_page(c, name, *extra)
 c.save()
 print("wrote", OUT)
 
@@ -183,12 +203,12 @@ known = [p[0] for p in pages]
 for board in solos:
     if board not in known:
         raise SystemExit(f"unknown board {board!r}; expected one of {known}")
-    name, subtitle, diagram, rows, ads = pages[known.index(board)]
+    name, subtitle, diagram, rows, extras = pages[known.index(board)]
     solo = f"{PROJECTS}/{name}/{name}_pin_diagram.pdf"
     c = canvas.Canvas(solo, pagesize=letter)
     c.setTitle(f"{name} -- pin diagram")
     draw_page(c, name, subtitle, diagram, rows)
-    if ads:
-        draw_ads_page(c, name, ads)
+    for extra in extras:
+        draw_extra_page(c, name, *extra)
     c.save()
     print("wrote", solo)
